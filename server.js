@@ -9,6 +9,7 @@ import fileUpload from "express-fileupload";
 
 import helmet from "helmet";
 import cors from "cors";
+import { limiter } from "./config/ratelimiter.js";
 
 // Initialize require to safely load the JSON schema file
 const require = createRequire(import.meta.url);
@@ -25,6 +26,8 @@ app.use(fileUpload());
 
 app.use(helmet());
 app.use(cors());
+
+app.use(limiter);
 
 // * Health Check
 app.get("/", (req, res) => {
