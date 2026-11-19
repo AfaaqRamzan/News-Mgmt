@@ -7,6 +7,9 @@ import swaggerUi from "swagger-ui-express";
 import { createRequire } from "module";
 import fileUpload from "express-fileupload";
 
+import helmet from "helmet";
+import cors from "cors";
+
 // Initialize require to safely load the JSON schema file
 const require = createRequire(import.meta.url);
 const swaggerDocument = require("./swagger-output.json");
@@ -19,6 +22,9 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static("public"));
 app.use(fileUpload());
+
+app.use(helmet());
+app.use(cors());
 
 // * Health Check
 app.get("/", (req, res) => {
