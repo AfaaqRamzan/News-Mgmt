@@ -11,6 +11,9 @@ const router = express.Router();
 router.post("/auth/register", AuthController.register);
 router.post("/auth/login", AuthController.login);
 
+// * Sending Test Email : Public Route
+router.get("/send-email", AuthController.sendTestEmail);
+
 // * Profile Routes : Private Routes
 router.get("/profile", authMiddleware, ProfileController.index);
 router.put("/profile/:id", authMiddleware, ProfileController.update);

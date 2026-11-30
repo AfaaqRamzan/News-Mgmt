@@ -207,6 +207,71 @@
         }
       }
     },
+    "/api/send-email": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Send a test email",
+        "description": "Sends a test email to the provided address to verify that the email service is configured correctly.",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "query",
+            "description": "Recipient email address",
+            "required": true,
+            "type": "string",
+            "example": "johndoe@example.com"
+          },
+          {
+            "name": "description",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Email sent successfully",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "number",
+                  "example": 200
+                },
+                "message": {
+                  "type": "string",
+                  "example": "Email sent successfully!"
+                }
+              },
+              "xml": {
+                "name": "main"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string",
+                  "example": "Something went wrong.pls try agian later."
+                }
+              },
+              "xml": {
+                "name": "main"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profile": {
       "get": {
         "tags": [

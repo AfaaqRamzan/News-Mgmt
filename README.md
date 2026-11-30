@@ -1,6 +1,6 @@
 # 📰 News Management API
 
-A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Redis-backed response caching, rate limiting, secure HTTP headers, Swagger documentation, and Docker support.
+A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Redis-backed response caching, rate limiting, secure HTTP headers, email sending, Winston logging, Swagger documentation, and Docker support.
 
 ---
 
@@ -22,6 +22,8 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 - 🛡️ **Secure HTTP Headers** — Hardened responses via `helmet`
 - 🌐 **CORS Enabled** — Cross-origin requests allowed via `cors`
 - 🖼️ **Static File Serving** — Uploaded images served from `/images` via `express.static("public")`
+- 📧 **Email Delivery** — Nodemailer + SMTP (Brevo) test-email endpoint at `GET /api/send-email`
+- 📝 **Logging** — Winston logger writing to `error.log` (errors only) and `logs.log` (all levels)
 - ✅ **Request Validation** — Schema-based validation using VineJS with a custom error reporter
 
 ---
@@ -41,6 +43,8 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 | Caching      | express-redis-cache + Redis        |
 | Security     | Helmet + CORS                      |
 | Rate Limiting| express-rate-limit                |
+| Email        | Nodemailer (SMTP / Brevo)          |
+| Logging      | Winston                            |
 | Dev Tools    | tsx, nodemon                       |
 | Container    | Docker + Docker Compose            |
 
@@ -74,6 +78,8 @@ news-mgmt/
 │   └── redis.config.js               # Redis cache client (express-redis-cache)
 ├── config/                           # App configuration
 │   ├── filesystem.js                 # Supported MIME types
+│   ├── logger.js                     # Winston logger (error.log / logs.log)
+│   ├── mailer.js                     # Nodemailer SMTP transport + sendEmail()
 │   └── ratelimiter.js                # express-rate-limit config
 ├── public/
 │   └── images/                       # Uploaded profile & news images
@@ -125,7 +131,16 @@ PORT=3000
 JWT_SECRET="your-super-secret-key"
 APP_URL="http://localhost"
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/news_mgmt?schema=public
+
+# Email (SMTP) — e.g. Brevo
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=your-smtp-user@example.com
+SMTP_PASS=your-smtp-password
+FROM_EMAIL=your-sender@example.com
 ```
+
+> `config/mailer.js` reads these SMTP variables to build the Nodemailer transport used by the test-email endpoint.
 
 > `APP_URL` + `PORT` are used to build the public image URLs returned by the News API.
 
@@ -185,6 +200,7 @@ Swagger docs are regenerated from the annotated controllers each time the server
 | Health   | GET    | `/`                  | Public   | Server health check                |
 | Auth     | POST   | `/api/auth/register` | Public   | Register a new user                |
 | Auth     | POST   | `/api/auth/login`    | Public   | Login & get JWT token              |
+| Auth     | GET    | `/api/send-email`    | Public   | Send a test email (SMTP check)     |
 | Profile  | GET    | `/api/profile`       | Private  | Get authenticated user profile     |
 | Profile  | PUT    | `/api/profile/:id`   | Private  | Update profile image               |
 | News     | GET    | `/api/news`          | Public   | List all news (paginated)          |
@@ -264,6 +280,41 @@ Swagger docs are regenerated from the annotated controllers each time the server
 ```
 
 > ⏱ Tokens expire after **1 hour**.
+
+#### Send Test Email — `GET /api/send-email`
+
+Sends a test HTML email through the configured SMTP transport (`config/mailer.js`) to verify email delivery.
+
+**Query Parameters:**
+
+| Parameter | Type     | Required | Description                  |
+|-----------|----------|----------|------------------------------|
+| `email`   | `string` | Yes      | Recipient email address      |
+
+**Example:**
+
+```
+GET /api/send-email?email=johndoe@example.com
+```
+
+**Response `200`:**
+
+```json
+{
+  "status": 200,
+  "message": "Email sent successfully!"
+}
+```
+
+**Response `500`:**
+
+```json
+{
+  "message": "Something went wrong.pls try agian later."
+}
+```
+
+> 📝 Errors from this endpoint are written to the Winston logger (`error.log`).
 
 ---
 
@@ -505,6 +556,35 @@ Exceeding the limit returns `429 Too Many Requests` with `RateLimit-*` headers.
 
 ---
 
+## 📧 Email & 📝 Logging
+
+### Email (Nodemailer)
+
+Install the mailer package:
+
+```bash
+npm i nodemailer
+```
+
+- Transport configured in `config/mailer.js` (SMTP host/port/user/pass + `FROM_EMAIL`)
+- `sendEmail(toMail, subject, body)` sends HTML emails
+- Try it: `GET /api/send-email?email=you@example.com`
+
+### Logging (Winston)
+
+Install the logger package:
+
+```bash
+npm i winston
+```
+
+- Configured in `config/logger.js`
+- `error.log` — errors only
+- `logs.log` — all levels (`info` and above)
+- Wired into controller error handling (e.g. news create failures)
+
+---
+
 ## 🐳 Docker Services
 
 | Service       | Image                 | Port | Purpose                              |
@@ -563,6 +643,9 @@ npm i helmet cors
 - [x] ~~Serve uploaded images statically~~ (done via `express.static("public")`)
 - [x] ~~Redis caching for the news index~~ (done via `express-redis-cache`)
 - [x] ~~Rate limiting~~ (done via `express-rate-limit`)
+- [x] ~~Email sending via SMTP~~ (done via Nodemailer + `config/mailer.js`)
+- [x] ~~Structured logging~~ (done via Winston + `config/logger.js`)
+- [ ] Email queue for bulk/batched sending (BullMQ/Redis)
 - [ ] Search & filtering on the news index
 - [ ] Parameterize Redis host/port via environment variables
 - [ ] Cache invalidation on news update/delete (currently only on create)
@@ -575,6 +658,8 @@ npm i helmet cors
 
 | Commit    | Feature | Details |
 |-----------|---------|---------|
+| `fbc1fcd` | **Send Email from Our App** | Nodemailer SMTP transport (`config/mailer.js`), `sendEmail()` helper, and public `GET /api/send-email` test endpoint (Swagger-documented) |
+| `3c54ebb` | **Logging (Winston)** | Winston logger with file transports (`error.log`, `logs.log`), wired into news controller error handling |
 | `bbcd5b3` | **API Caching** | Redis route caching for `GET /api/news` & `GET /api/news/:id` (1h TTL), cache invalidation on news create, new `DB/redis.config.js` |
 | `92dbdab` | **API Rate Limiting** | Global rate limiter — 100 requests/hour per IP via `express-rate-limit`, config in `config/ratelimiter.js` |
 | `cc6741a` | **Secure HTTP Headers & CORS** | `helmet` for hardened headers, `cors` for cross-origin requests, static `public/` serving |

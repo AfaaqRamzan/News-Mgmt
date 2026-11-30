@@ -3,6 +3,8 @@ import { loginSchema, registerSchema } from "../validations/auth.validation.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../DB/db.config.js";
 import jwt from "jsonwebtoken";
+import { sendEmail } from "../config/mailer.js";
+import logger from "../config/logger.js";
 
 class AuthController {
   static async register(req, res) {
@@ -162,6 +164,53 @@ class AuthController {
       return res
         .status(500)
         .json({ message: "Internal server error. Please try again later." });
+    }
+  }
+
+  // * Send test email
+  static async sendTestEmail(req, res) {
+    /*  #swagger.tags = ['Auth']
+            #swagger.summary = 'Send a test email'
+            #swagger.description = 'Sends a test email to the provided address to verify that the email service is configured correctly.'
+            #swagger.parameters['email'] = {
+                in: 'query',
+                description: 'Recipient email address',
+                required: true,
+                type: 'string',
+                example: 'johndoe@example.com'
+            }
+            #swagger.responses[200] = {
+                description: 'Email sent successfully',
+                schema: {
+                    status: 200,
+                    message: 'Email sent successfully!'
+                }
+            }
+            #swagger.responses[500] = {
+                description: 'Internal server error',
+                schema: {
+                    message: 'Something went wrong.pls try agian later.'
+                }
+            }
+        */
+    try {
+      const { email } = req.query;
+
+      const payload = [
+        {
+          toEmail: email,
+          subject: "Hey I am just testing",
+          body: "<h1>Hello World , I am from Master backend series.</h1>",
+        },
+      ];
+
+      await sendEmail(payload.toEmail, payload.subject, payload.body);
+      return res.json({ status: 200, message: "Email sent successfully!" });
+    } catch (error) {
+      logger.error({ type: "Email Error", body: error });
+      return res
+        .status(500)
+        .json({ message: "Something went wrong.pls try agian later." });
     }
   }
 }
