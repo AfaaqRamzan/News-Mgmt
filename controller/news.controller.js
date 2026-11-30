@@ -3,6 +3,7 @@ import { newsSchema } from "../validations/news.validation.js";
 import { imageValidator, removeImage, uploadImage } from "../utils/helper.js";
 import { prisma } from "../DB/db.config.js";
 import NewsTransform from "../transform/news.transform.js";
+import redisCache from "../DB/redis.config.js";
 
 class NewsController {
   static async index(req, res) {
@@ -153,6 +154,11 @@ class NewsController {
 
       const news = await prisma.news.create({
         data: payload,
+      });
+
+      // remove Redis Cache
+      redisCache.del("/api/news", (err) => {
+        if (err) throw err;
       });
 
       return res.status(201).json({

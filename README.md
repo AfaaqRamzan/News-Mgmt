@@ -1,6 +1,6 @@
 # 📰 News Management API
 
-A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Swagger documentation, and Docker support.
+A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Redis-backed response caching, rate limiting, secure HTTP headers, Swagger documentation, and Docker support.
 
 ---
 
@@ -8,13 +8,20 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 
 - 🔐 **JWT Authentication** — Secure register & login with bcrypt password hashing
 - 👤 **User Profile Management** — View and update profile with image upload support
-- 📰 **News CRUD** — Create, read, update, and delete news with author-only permissions
+- 📰 **News CRUD** — Full news lifecycle: **Create** (`POST /api/news`), **Show** (`GET /api/news/:id`), **Update** (`PUT /api/news/:id`), and **Delete** (`DELETE /api/news/:id`)
 - 📄 **Offset Pagination** — Page/limit based listing with rich page metadata
 - 🔄 **Response Transformation** — Clean, consistent API responses via a transform layer
 - 🖼️ **Image Uploads** — News & profile images with type/size validation, UUID filenames, and automatic cleanup of replaced images
+- 🛡️ **Author Authorization** — News update/delete restricted to the article's author (`401 Unauthorized`)
+- 🗃️ **Not-Found Handling** — Consistent `404 Not Found` responses for missing news records
 - 📄 **Swagger UI Docs** — Interactive API documentation auto-generated at `/api-docs`
 - 🐘 **PostgreSQL + Prisma ORM** — Type-safe database access
-- 🐳 **Docker Ready** — One-command setup with Docker Compose (PostgreSQL + Redis + Adminer)
+- 🐳 **Docker Ready** — One-command setup with Docker Compose (PostgreSQL + Redis + RedisInsight + Adminer)
+- 🚀 **API Caching** — Redis-backed response caching for `GET /api/news` and `GET /api/news/:id` (1-hour TTL, invalidated on create)
+- 🧱 **Rate Limiting** — 100 requests per hour per IP via `express-rate-limit`
+- 🛡️ **Secure HTTP Headers** — Hardened responses via `helmet`
+- 🌐 **CORS Enabled** — Cross-origin requests allowed via `cors`
+- 🖼️ **Static File Serving** — Uploaded images served from `/images` via `express.static("public")`
 - ✅ **Request Validation** — Schema-based validation using VineJS with a custom error reporter
 
 ---
@@ -31,6 +38,9 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 | Validation   | VineJS                             |
 | File Upload  | express-fileupload                 |
 | API Docs     | Swagger UI + swagger-autogen       |
+| Caching      | express-redis-cache + Redis        |
+| Security     | Helmet + CORS                      |
+| Rate Limiting| express-rate-limit                |
 | Dev Tools    | tsx, nodemon                       |
 | Container    | Docker + Docker Compose            |
 
@@ -60,9 +70,11 @@ news-mgmt/
 ├── utils/
 │   └── helper.js                     # Image validate/upload/remove + helpers
 ├── DB/
-│   └── db.config.js                  # Prisma client instance
+│   ├── db.config.js                  # Prisma client instance
+│   └── redis.config.js               # Redis cache client (express-redis-cache)
 ├── config/                           # App configuration
-│   └── filesystem.js                 # Supported MIME types
+│   ├── filesystem.js                 # Supported MIME types
+│   └── ratelimiter.js                # express-rate-limit config
 ├── public/
 │   └── images/                       # Uploaded profile & news images
 ├── generated/
@@ -443,16 +455,63 @@ All images are stored under **`public/images/`** with UUID filenames:
 - News/profile **update**: the previous image is automatically removed when a new one is uploaded
 - News **delete**: the associated image is removed from disk
 - Public image URLs are built from `APP_URL` + `PORT` by the response transformer
+- The `public/` folder is served statically by Express, so image URLs resolve directly (e.g. `http://localhost:3000/images/<uuid>.png`)
+
+---
+
+## 🚀 API Caching & Rate Limiting
+
+### Redis Response Caching
+
+Install the cache package:
+
+```bash
+npm i express-redis-cache
+```
+
+Public news endpoints are cached in Redis for **1 hour** using `express-redis-cache`:
+
+| Route | Cache |
+|-------|-------|
+| `GET /api/news` | ✅ Cached |
+| `GET /api/news/:id` | ✅ Cached |
+
+- Cache prefix: `news_mgmt`
+- Cache connection: `localhost:6379` (see `DB/redis.config.js`)
+- `POST /api/news` **invalidates** the cached `/api/news` entry
+
+> Requires Redis to be running (`docker compose up -d redis`).
+
+### Rate Limiting
+
+Install the rate-limit package:
+
+```bash
+npm i express-rate-limit
+```
+
+Every IP is limited to **100 requests per hour** via `express-rate-limit`, applied globally in `server.js`:
+
+```js
+export const limiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  limit: 100,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+```
+
+Exceeding the limit returns `429 Too Many Requests` with `RateLimit-*` headers.
 
 ---
 
 ## 🐳 Docker Services
 
-| Service    | Image              | Port | Purpose           |
-|------------|--------------------|------|-------------------|
-| postgresql | postgres:15-alpine | 5432 | Primary database  |
-| redis      | redis:alpine       | 6379 | Caching / queues  |
-| adminer    | adminer            | 8080 | Database GUI      |
+| Service       | Image                 | Port | Purpose                              |
+|---------------|-----------------------|------|--------------------------------------|
+| postgresql    | postgres:15-alpine    | 5432 | Primary database                     |
+| redis         | redis:alpine          | 6379 | Caching / queues                     |
+| adminer       | adminer               | 8080 | Database GUI (Postgres only)         |
 
 ```bash
 # Start all services
@@ -481,10 +540,19 @@ docker compose logs -f
 
 ## 🔒 Security
 
+Install the security middleware:
+
+```bash
+npm i helmet cors
+```
+
 - Passwords are hashed using **bcryptjs** (salt rounds: 10)
 - Authentication via signed **JWT tokens** (1h expiry)
 - Protected routes verified by `Authentication.middleware.js`
 - News update/delete restricted to the article's **author**
+- Secure HTTP headers applied with **Helmet**
+- **CORS** enabled (all origins by default — restrict for production)
+- **Rate limiting**: 100 requests/hour per IP (`express-rate-limit`)
 - Validation errors returned in a consistent format via `CustomErrorReporter`
 - Environment secrets managed via `.env` (never committed to VCS)
 
@@ -492,11 +560,24 @@ docker compose logs -f
 
 ## 🗺️ Roadmap
 
-- [ ] Serve uploaded images statically (`/images` currently referenced by the transform URLs)
+- [x] ~~Serve uploaded images statically~~ (done via `express.static("public")`)
+- [x] ~~Redis caching for the news index~~ (done via `express-redis-cache`)
+- [x] ~~Rate limiting~~ (done via `express-rate-limit`)
 - [ ] Search & filtering on the news index
-- [ ] Redis paging caching for the news index
+- [ ] Parameterize Redis host/port via environment variables
+- [ ] Cache invalidation on news update/delete (currently only on create)
 - [ ] News title uniqueness (409) enforcement
 - [ ] Soft deletes / timestamped audit trail
+
+---
+
+## 📜 Changelog — Recent Local Commits
+
+| Commit    | Feature | Details |
+|-----------|---------|---------|
+| `bbcd5b3` | **API Caching** | Redis route caching for `GET /api/news` & `GET /api/news/:id` (1h TTL), cache invalidation on news create, new `DB/redis.config.js` |
+| `92dbdab` | **API Rate Limiting** | Global rate limiter — 100 requests/hour per IP via `express-rate-limit`, config in `config/ratelimiter.js` |
+| `cc6741a` | **Secure HTTP Headers & CORS** | `helmet` for hardened headers, `cors` for cross-origin requests, static `public/` serving |
 
 ---
 
