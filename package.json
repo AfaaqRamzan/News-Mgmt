@@ -1,6 +1,6 @@
 {
   "name": "news-mgmt",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "main": "index.js",
   "type": "module",
   "scripts": {
@@ -32,7 +32,8 @@
     "pg": "^8.22.0",
     "swagger-jsdoc": "^6.3.0",
     "swagger-ui-express": "^5.0.1",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.2",
+    "winston": "^3.19.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.14",

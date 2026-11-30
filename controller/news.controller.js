@@ -4,6 +4,7 @@ import { imageValidator, removeImage, uploadImage } from "../utils/helper.js";
 import { prisma } from "../DB/db.config.js";
 import NewsTransform from "../transform/news.transform.js";
 import redisCache from "../DB/redis.config.js";
+import logger from "../config/logger.js";
 
 class NewsController {
   static async index(req, res) {
@@ -166,6 +167,7 @@ class NewsController {
         news,
       });
     } catch (error) {
+      logger.error(error);
       if (error instanceof errors.E_VALIDATION_ERROR) {
         return res.status(422).json({ errors: error.messages });
       } else {
