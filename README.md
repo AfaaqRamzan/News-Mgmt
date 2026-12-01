@@ -1,6 +1,6 @@
 # 📰 News Management API
 
-A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Redis-backed response caching, rate limiting, secure HTTP headers, email sending, Winston logging, Swagger documentation, and Docker support.
+A robust, production-ready **RESTful API** for news management, built with **Node.js**, **Express**, and **PostgreSQL** via **Prisma ORM**. Features JWT-based authentication, user profiles, full news CRUD with offset pagination and response transforms, image uploads, Redis-backed response caching, rate limiting, secure HTTP headers, email sending with a BullMQ background queue (ioredis), Winston logging, Swagger documentation, and Docker support.
 
 ---
 
@@ -23,6 +23,8 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 - 🌐 **CORS Enabled** — Cross-origin requests allowed via `cors`
 - 🖼️ **Static File Serving** — Uploaded images served from `/images` via `express.static("public")`
 - 📧 **Email Delivery** — Nodemailer + SMTP (Brevo) test-email endpoint at `GET /api/send-email`
+- 📬 **Background Email Queue** — BullMQ worker (`jobs/`) processes email jobs asynchronously with retries and exponential backoff
+- 🔌 **ioredis** — High-performance Redis client used for BullMQ queue connections
 - 📝 **Logging** — Winston logger writing to `error.log` (errors only) and `logs.log` (all levels)
 - ✅ **Request Validation** — Schema-based validation using VineJS with a custom error reporter
 
@@ -44,6 +46,8 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 | Security     | Helmet + CORS                      |
 | Rate Limiting| express-rate-limit                |
 | Email        | Nodemailer (SMTP / Brevo)          |
+| Queue        | BullMQ                             |
+| Redis Client | ioredis                            |
 | Logging      | Winston                            |
 | Dev Tools    | tsx, nodemon                       |
 | Container    | Docker + Docker Compose            |
@@ -59,9 +63,13 @@ news-mgmt/
 │   ├── news.controller.js            # News CRUD + pagination logic
 │   └── profile.controller.js         # Profile operations
 ├── middleware/
-│   └── Authentication.middleware.js  # JWT verification
+│   ├── Authentication.middleware.js  # JWT verification
+│   └── cache.middleware.js           # Pre-built Redis cache middleware
 ├── routes/
 │   └── api.js                        # All API route definitions
+├── jobs/
+│   ├── index.js                      # BullMQ queue + email worker
+│   └── SendEmail.job.js              # Email job definition
 ├── transform/
 │   └── news.transform.js             # News response transformer
 ├── prisma/
@@ -80,6 +88,7 @@ news-mgmt/
 │   ├── filesystem.js                 # Supported MIME types
 │   ├── logger.js                     # Winston logger (error.log / logs.log)
 │   ├── mailer.js                     # Nodemailer SMTP transport + sendEmail()
+│   ├── queue.js                      # BullMQ Redis connection + job defaults
 │   └── ratelimiter.js                # express-rate-limit config
 ├── public/
 │   └── images/                       # Uploaded profile & news images
@@ -138,9 +147,15 @@ SMTP_PORT=587
 SMTP_USER=your-smtp-user@example.com
 SMTP_PASS=your-smtp-password
 FROM_EMAIL=your-sender@example.com
+
+# Redis (caching + BullMQ email queue)
+REDIS_HOST=localhost
+REDIS_PORT=6379
 ```
 
 > `config/mailer.js` reads these SMTP variables to build the Nodemailer transport used by the test-email endpoint.
+
+> `config/queue.js` reads `REDIS_HOST` / `REDIS_PORT` for the BullMQ queue connection.
 
 > `APP_URL` + `PORT` are used to build the public image URLs returned by the News API.
 
@@ -530,6 +545,17 @@ Public news endpoints are cached in Redis for **1 hour** using `express-redis-ca
 - Cache prefix: `news_mgmt`
 - Cache connection: `localhost:6379` (see `DB/redis.config.js`)
 - `POST /api/news` **invalidates** the cached `/api/news` entry
+- The cache middleware is pre-built in `middleware/cache.middleware.js` and passed to routes as a plain identifier:
+
+```js
+// middleware/cache.middleware.js
+export const newsCache = redisCache.route();
+
+// routes/api.js
+router.get("/news", newsCache, NewsController.index);
+```
+
+> ⚠️ **swagger-autogen tip:** don't call `redisCache.route()` inline inside `router.get(...)`. The static parser can't resolve it and silently drops every route defined after it — which is why the news endpoints disappeared from Swagger. Always hoist factory middleware into a variable/export first.
 
 > Requires Redis to be running (`docker compose up -d redis`).
 
@@ -569,6 +595,47 @@ npm i nodemailer
 - Transport configured in `config/mailer.js` (SMTP host/port/user/pass + `FROM_EMAIL`)
 - `sendEmail(toMail, subject, body)` sends HTML emails
 - Try it: `GET /api/send-email?email=you@example.com`
+
+### Email Queue (BullMQ + ioredis)
+
+Install the queue packages:
+
+```bash
+npm i bullmq ioredis
+
+# or install ioredis on its own
+npm install ioredis
+```
+
+**What is ioredis?**
+
+`ioredis` is a robust, high-performance **Redis client for Node.js**. BullMQ uses it internally to talk to Redis, so it's the connection layer between your queue and the Redis server.
+
+- Queue & worker: `jobs/index.js`
+- Job definitions: `jobs/SendEmail.job.js`
+- Connection + default job options: `config/queue.js`
+
+```js
+// config/queue.js
+export const redisConnection = {
+  host: process.env.REDIS_HOST,
+  port: process.env.REDIS_PORT,
+};
+
+export const defaultQueueConfig = {
+  removeOnComplete: { count: 100, age: 60 * 60 * 24 },
+  attempts: 3,
+  backoff: { type: "exponential", delay: 1000 },
+};
+```
+
+- Queue name: `email-queue`
+- Failed jobs retry up to **3 attempts** with exponential backoff
+- Worker logs completed/failed jobs through Winston
+- The worker is started when the server boots (`import "./jobs/index.js"` in `server.js`)
+- Requires Redis to be running (`docker compose up -d redis`)
+
+> 💡 **Note:** `ioredis` and the `redis` client (used internally by `express-redis-cache`) are separate clients, both connecting to the same Redis instance.
 
 ### Logging (Winston)
 
@@ -645,16 +712,22 @@ npm i helmet cors
 - [x] ~~Rate limiting~~ (done via `express-rate-limit`)
 - [x] ~~Email sending via SMTP~~ (done via Nodemailer + `config/mailer.js`)
 - [x] ~~Structured logging~~ (done via Winston + `config/logger.js`)
-- [ ] Email queue for bulk/batched sending (BullMQ/Redis)
+- [x] ~~Email queue for bulk/batched sending~~ (done via BullMQ + ioredis in `jobs/`)
+- [x] ~~Redis host/port via environment variables~~ (done via `REDIS_HOST` / `REDIS_PORT`)
 - [ ] Search & filtering on the news index
-- [ ] Parameterize Redis host/port via environment variables
 - [ ] Cache invalidation on news update/delete (currently only on create)
+- [ ] Dead-letter queue / dashboard for failed email jobs (Bull Board)
 - [ ] News title uniqueness (409) enforcement
 - [ ] Soft deletes / timestamped audit trail
 
 ---
 
 ## 📜 Changelog — Recent Local Commits
+
+### 🚧 Unreleased (working tree)
+
+- **Email queue** — BullMQ `email-queue` with ioredis connection (`config/queue.js`, `jobs/`), 3 retries + exponential backoff, worker started from `server.js`
+- **Swagger fix** — Redis cache middleware hoisted to `middleware/cache.middleware.js` so `swagger-autogen` keeps the news routes
 
 | Commit    | Feature | Details |
 |-----------|---------|---------|

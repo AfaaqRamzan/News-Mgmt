@@ -5,6 +5,7 @@ import { prisma } from "../DB/db.config.js";
 import jwt from "jsonwebtoken";
 import { sendEmail } from "../config/mailer.js";
 import logger from "../config/logger.js";
+import { emailQueue, emailQueueName } from "../jobs/SendEmail.job.js";
 
 class AuthController {
   static async register(req, res) {
@@ -202,10 +203,22 @@ class AuthController {
           subject: "Hey I am just testing",
           body: "<h1>Hello World , I am from Master backend series.</h1>",
         },
+        {
+          toEmail: email,
+          subject: "You got an amazing",
+          body: "<h1>Hello Tushar you got this amazing offer.</h1>",
+        },
+        {
+          toEmail: email,
+          subject: "Kadake ki pad rahi hai thand",
+          body: "<h1>Please apne ghar par rahe .</h1>",
+        },
       ];
 
-      await sendEmail(payload.toEmail, payload.subject, payload.body);
-      return res.json({ status: 200, message: "Email sent successfully!" });
+      await emailQueue.add(emailQueueName, payload);
+
+      // await sendEmail(payload.toEmail, payload.subject, payload.body);
+      return res.json({ status: 200, message: "Email Job sent successfully!" });
     } catch (error) {
       logger.error({ type: "Email Error", body: error });
       return res

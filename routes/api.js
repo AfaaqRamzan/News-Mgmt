@@ -2,8 +2,8 @@ import express from "express";
 import AuthController from "../controller/auth.controller.js";
 import ProfileController from "../controller/profile.controller.js";
 import authMiddleware from "../middleware/Authentication.middleware.js";
+import { newsCache } from "../middleware/cache.middleware.js";
 import NewsController from "../controller/news.controller.js";
-import redisCache from "../DB/redis.config.js";
 
 const router = express.Router();
 
@@ -19,8 +19,8 @@ router.get("/profile", authMiddleware, ProfileController.index);
 router.put("/profile/:id", authMiddleware, ProfileController.update);
 
 // * News Routes : Public Routes
-router.get("/news", redisCache.route(), NewsController.index);
-router.get("/news/:id", redisCache.route(), NewsController.show);
+router.get("/news", newsCache, NewsController.index);
+router.get("/news/:id", newsCache, NewsController.show);
 
 // * News Routes : Private Routes
 router.post("/news", authMiddleware, NewsController.store);

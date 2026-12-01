@@ -54,6 +54,9 @@ app.get("/", (req, res) => {
 // * Routes
 app.use("/api", apiRoutes);
 
+// Import Jobs Worker (Queue)
+import "./jobs/index.js";
+
 // * Serve the interactive Swagger UI
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
