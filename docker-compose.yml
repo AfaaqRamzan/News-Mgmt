@@ -15,6 +15,16 @@ services:
     ports:
       - 6379:6379
 
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit
+    ports:
+      - 1025:1025 #SMTP Server
+      - 8025:8025 # Web inbox
+    environment:
+      - MP_MAX_MESSAGES=5000
+    restart: unless-stopped
+
   adminer:
     image: adminer
     ports:

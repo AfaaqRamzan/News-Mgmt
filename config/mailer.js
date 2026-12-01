@@ -1,20 +1,27 @@
 import nodemailer from "nodemailer";
 
+// * Mailpit (or any SMTP relay) works without credentials, so only add auth
+// * when SMTP_USER / SMTP_PASS are actually provided.
+const auth =
+  process.env.SMTP_USER && process.env.SMTP_PASS
+    ? {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      }
+    : undefined;
+
 export const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
-  port: process.env.SMTP_PORT,
-  secure: false,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
+  port: Number(process.env.SMTP_PORT) || 1025,
+  secure: process.env.SMTP_SECURE === "true",
+  ...(auth ? { auth } : {}),
 });
 
 export const sendEmail = async (toMail, subject, body) => {
-  const info = await transporter.sendMail({
-    from: process.env.FROM_EMAIL, // sender address
-    to: toMail, // list of receivers
-    subject: subject, // Subject line
-    html: body, // html body
+  await transporter.sendMail({
+    from: process.env.FROM_EMAIL,
+    to: toMail,
+    subject: subject,
+    html: body,
   });
 };

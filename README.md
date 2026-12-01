@@ -22,7 +22,7 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 - 🛡️ **Secure HTTP Headers** — Hardened responses via `helmet`
 - 🌐 **CORS Enabled** — Cross-origin requests allowed via `cors`
 - 🖼️ **Static File Serving** — Uploaded images served from `/images` via `express.static("public")`
-- 📧 **Email Delivery** — Nodemailer + SMTP (Brevo) test-email endpoint at `GET /api/send-email`
+- 📧 **Email Delivery** — Nodemailer + open-source **Mailpit** SMTP server (test-email endpoint at `GET /api/send-email`)
 - 📬 **Background Email Queue** — BullMQ worker (`jobs/`) processes email jobs asynchronously with retries and exponential backoff
 - 🔌 **ioredis** — High-performance Redis client used for BullMQ queue connections
 - 📝 **Logging** — Winston logger writing to `error.log` (errors only) and `logs.log` (all levels)
@@ -45,7 +45,7 @@ A robust, production-ready **RESTful API** for news management, built with **Nod
 | Caching      | express-redis-cache + Redis        |
 | Security     | Helmet + CORS                      |
 | Rate Limiting| express-rate-limit                |
-| Email        | Nodemailer (SMTP / Brevo)          |
+| Email        | Nodemailer + Mailpit (open-source SMTP) |
 | Queue        | BullMQ                             |
 | Redis Client | ioredis                            |
 | Logging      | Winston                            |
@@ -141,19 +141,20 @@ JWT_SECRET="your-super-secret-key"
 APP_URL="http://localhost"
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/news_mgmt?schema=public
 
-# Email (SMTP) — e.g. Brevo
-SMTP_HOST=smtp-relay.brevo.com
-SMTP_PORT=587
-SMTP_USER=your-smtp-user@example.com
-SMTP_PASS=your-smtp-password
-FROM_EMAIL=your-sender@example.com
+# Email (SMTP) — Mailpit (open-source local mail catcher)
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASS=
+FROM_EMAIL=noreply@news-mgmt.local
 
 # Redis (caching + BullMQ email queue)
 REDIS_HOST=localhost
 REDIS_PORT=6379
 ```
 
-> `config/mailer.js` reads these SMTP variables to build the Nodemailer transport used by the test-email endpoint.
+> `config/mailer.js` reads these SMTP variables to build the Nodemailer transport. Credentials are optional — Mailpit needs none. For a real relay, set `SMTP_USER` / `SMTP_PASS` and point `SMTP_HOST` / `SMTP_PORT` at your provider.
 
 > `config/queue.js` reads `REDIS_HOST` / `REDIS_PORT` for the BullMQ queue connection.
 
@@ -592,8 +593,10 @@ Install the mailer package:
 npm i nodemailer
 ```
 
-- Transport configured in `config/mailer.js` (SMTP host/port/user/pass + `FROM_EMAIL`)
+- Transport configured in `config/mailer.js` (SMTP host/port + optional user/pass + `FROM_EMAIL`)
+- Auth is only added when `SMTP_USER` / `SMTP_PASS` are set, so Mailpit works without credentials
 - `sendEmail(toMail, subject, body)` sends HTML emails
+- Default dev target: **Mailpit** at `localhost:1025` → view messages at http://localhost:8025
 - Try it: `GET /api/send-email?email=you@example.com`
 
 ### Email Queue (BullMQ + ioredis)
@@ -654,15 +657,19 @@ npm i winston
 
 ## 🐳 Docker Services
 
-| Service       | Image                 | Port | Purpose                              |
-|---------------|-----------------------|------|--------------------------------------|
-| postgresql    | postgres:15-alpine    | 5432 | Primary database                     |
-| redis         | redis:alpine          | 6379 | Caching / queues                     |
-| adminer       | adminer               | 8080 | Database GUI (Postgres only)         |
+| Service       | Image                 | Port        | Purpose                              |
+|---------------|-----------------------|-------------|--------------------------------------|
+| postgresql    | postgres:15-alpine    | 5432        | Primary database                     |
+| redis         | redis:alpine          | 6379        | Caching / BullMQ queues              |
+| mailpit       | axllent/mailpit       | 1025 / 8025 | Open-source SMTP server + web inbox  |
+| adminer       | adminer               | 8080        | Database GUI (Postgres only)         |
 
 ```bash
 # Start all services
 docker compose up -d
+
+# Start only the mail stack
+docker compose up -d mailpit redis
 
 # Stop all services
 docker compose down
@@ -670,6 +677,16 @@ docker compose down
 # View logs
 docker compose logs -f
 ```
+
+### 📬 Viewing Captured Emails (Mailpit)
+
+Mailpit is a free, open-source SMTP server that captures outgoing mail instead of delivering it — perfect for development.
+
+1. Start it: `docker compose up -d mailpit`
+2. Emails sent by the app land in the web inbox: **http://localhost:8025**
+3. SMTP endpoint for the app: `localhost:1025` (no auth)
+
+> Nothing is delivered to real inboxes. For production, point `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` at a real relay or self-hosted mail server — no code changes needed.
 
 ---
 
@@ -717,6 +734,7 @@ npm i helmet cors
 - [ ] Search & filtering on the news index
 - [ ] Cache invalidation on news update/delete (currently only on create)
 - [ ] Dead-letter queue / dashboard for failed email jobs (Bull Board)
+- [ ] Production SMTP relay or self-hosted mail server (Mailpit is dev-only)
 - [ ] News title uniqueness (409) enforcement
 - [ ] Soft deletes / timestamped audit trail
 
@@ -727,6 +745,7 @@ npm i helmet cors
 ### 🚧 Unreleased (working tree)
 
 - **Email queue** — BullMQ `email-queue` with ioredis connection (`config/queue.js`, `jobs/`), 3 retries + exponential backoff, worker started from `server.js`
+- **Open-source email** — replaced Brevo with **Mailpit** (`axllent/mailpit`), optional SMTP auth in `config/mailer.js`, messages viewable at http://localhost:8025
 - **Swagger fix** — Redis cache middleware hoisted to `middleware/cache.middleware.js` so `swagger-autogen` keeps the news routes
 
 | Commit    | Feature | Details |

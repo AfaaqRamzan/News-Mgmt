@@ -14,11 +14,11 @@ export const emailQueue = new Queue(emailQueueName, {
 export const handler = new Worker(
   emailQueueName,
   async (job) => {
-    console.log("the email worker data is", job.data);
     const data = job.data;
-    data?.map(async (item) => {
-      await sendEmail(item.toEmail, item.subject, item.body);
-    });
+    // * Await every send so failures reject the job and trigger BullMQ retries
+    await Promise.all(
+      data?.map((item) => sendEmail(item.toEmail, item.subject, item.body)),
+    );
   },
   { connection: redisConnection },
 );
